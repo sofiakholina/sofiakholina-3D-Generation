@@ -1,4 +1,7 @@
 @echo off
+setlocal
+rem Copyright (c) 2026 Sofia Kholina - https://github.com/sofiakholina
+rem SPDX-License-Identifier: GPL-3.0-only
 chcp 65001 >nul
 if not exist "%~dp0tools\st_find.ps1" (
   echo Сначала распакуйте архив: правый клик по ZIP - "Извлечь все", затем запустите Check.bat из распакованной папки.
@@ -8,5 +11,8 @@ if not exist "%~dp0tools\st_find.ps1" (
   exit /b 1
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\st_find.ps1" check %*
+set setup_exit=%errorlevel%
+for %%A in (%*) do if /i "%%~A"=="--no-pause" exit /b %setup_exit%
 echo.
 pause
+exit /b %setup_exit%

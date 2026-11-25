@@ -1,16 +1,11 @@
 {
  "id": "3d-generation",
  "name": "sofiakholina 3D-Generation",
- "version": "1.4.0",
  "repo_url": "https://github.com/sofiakholina/sofiakholina-3D-Generation",
  "update_url": "https://raw.githubusercontent.com/sofiakholina/sofiakholina-3D-Generation/main/tools/manifest.json",
  "workflow_folder": "",
  "comfyui_min": "0.45.0",
  "comfyui_tested": "0.45.3",
- "triton": {
-  "for": "-",
-  "by_torch": {}
- },
  "groups": [
   {
    "id": "base",
@@ -34,6 +29,7 @@
    "own": true,
    "ref": "7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2",
    "label": "1.0.1",
+   "sha256": "f230b34d62251babd148a1d3e0fc72dfd05044fbda02a83bf165a7b9ed21b027",
    "url": "https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2",
    "pip": [],
    "groups": [
@@ -52,7 +48,7 @@
    "folder": "background_removal",
    "size": 444473596,
    "urls": [
-    "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
+    "https://huggingface.co/Comfy-Org/BiRefNet/resolve/884af709e9b795d89dafbf97f29c8d6a2386f5c6/background_removal/birefnet.safetensors"
    ],
    "source": "huggingface.co/Comfy-Org/BiRefNet",
    "license": "MIT",
@@ -60,113 +56,133 @@
     "3D-Gen_TripoSplat.json",
     "3D-Gen_Trellis.json",
     "3D-Gen_Pixal_MV.json"
-   ]
+   ],
+   "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
   },
   {
    "name": "triposplat_fp16.safetensors",
    "folder": "diffusion_models",
    "size": 741106994,
    "urls": [
-    "https://huggingface.co/VAST-AI/TripoSplat/resolve/main/diffusion_models/triposplat_fp16.safetensors"
+    "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/diffusion_models/triposplat_fp16.safetensors"
    ],
    "source": "huggingface.co/VAST-AI/TripoSplat",
    "license": "MIT",
    "workflows": [
     "3D-Gen_TripoSplat.json"
-   ]
+   ],
+   "sha256": "c870b97ac1d6bc9177608a5ec625e19ef9f3c5019aa68f64b0fb7803abcd6d20"
   },
   {
    "name": "triposplat_vae_decoder_fp16.safetensors",
    "folder": "vae",
    "size": 576148442,
    "urls": [
-    "https://huggingface.co/VAST-AI/TripoSplat/resolve/main/vae/triposplat_vae_decoder_fp16.safetensors"
+    "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/vae/triposplat_vae_decoder_fp16.safetensors"
    ],
    "source": "huggingface.co/VAST-AI/TripoSplat",
    "license": "MIT",
    "workflows": [
     "3D-Gen_TripoSplat.json"
-   ]
+   ],
+   "sha256": "ed0d0c3d43b599e326845d0ec70f3cf77be9a55e2d97627ac3b34d2830763cc8"
   },
   {
    "name": "dino_v3_vit_h.safetensors",
    "folder": "clip_vision",
    "size": 1681247696,
    "urls": [
-    "https://huggingface.co/VAST-AI/TripoSplat/resolve/main/clip_vision/dino_v3_vit_h.safetensors"
+    "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/clip_vision/dino_v3_vit_h.safetensors"
    ],
    "source": "huggingface.co/VAST-AI/TripoSplat",
    "license": "DINOv3 License",
    "workflows": [
     "3D-Gen_TripoSplat.json"
-   ]
+   ],
+   "sha256": "a29ef35101a16966972a0d50732a6f3a608ff7cfffb2afa9bbe9007cb842cc53"
   },
   {
    "name": "flux2-vae.safetensors",
    "folder": "vae",
    "size": 336213556,
    "urls": [
-    "https://huggingface.co/VAST-AI/TripoSplat/resolve/main/vae/flux2-vae.safetensors"
+    "https://huggingface.co/VAST-AI/TripoSplat/resolve/56a96e603204ec410c4da60c13ea4fa09a2169a9/vae/flux2-vae.safetensors"
    ],
    "source": "huggingface.co/VAST-AI/TripoSplat",
    "license": "Apache-2.0",
    "workflows": [
     "3D-Gen_TripoSplat.json"
-   ]
+   ],
+   "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5"
   },
   {
    "name": "trellis_2_int8_convrot.safetensors",
    "folder": "diffusion_models",
    "size": 5253048192,
    "urls": [
-    "https://huggingface.co/Comfy-Org/TRELLIS.2/resolve/main/diffusion_models/trellis_2_int8_convrot.safetensors"
+    "https://huggingface.co/Comfy-Org/TRELLIS.2/resolve/430a9d09b2416687018c8fe8edced2ad4858a439/diffusion_models/trellis_2_int8_convrot.safetensors"
    ],
    "source": "huggingface.co/Comfy-Org/TRELLIS.2",
    "license": "MIT",
    "workflows": [
     "3D-Gen_Trellis.json"
-   ]
+   ],
+   "sha256": "d01952ad137213f6a868f86b6b877026276f84af5eec23069217475a0bad3a31"
   },
   {
    "name": "trellis_2_shape_vae_bf16.safetensors",
    "folder": "vae",
    "size": 1095844024,
    "urls": [
-    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/vae/trellis_2_shape_vae_bf16.safetensors"
+    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/f37641be376725d324c56626007cc477f1249a69/vae/trellis_2_shape_vae_bf16.safetensors"
    ],
-   "source": "huggingface.co/Comfy-Org/TRELLIS.2",
+   "source": "huggingface.co/Comfy-Org/Pixal3D (TRELLIS.2 by Microsoft)",
    "license": "MIT",
    "workflows": [
     "3D-Gen_Trellis.json",
     "3D-Gen_Pixal_MV.json"
-   ]
+   ],
+   "sha256": "de0cb4949a76c59ee5c091a995a69bcc8c51d5aeda939f0c641a50d2a72341f4"
   },
   {
    "name": "dino_v3_L_naf_fp32.safetensors",
    "folder": "clip_vision",
    "size": 1215214176,
    "urls": [
-    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/clip_vision/dino_v3_L_naf_fp32.safetensors"
+    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/f37641be376725d324c56626007cc477f1249a69/clip_vision/dino_v3_L_naf_fp32.safetensors"
    ],
    "source": "huggingface.co/Comfy-Org/Pixal3D",
    "license": "DINOv3 License",
    "workflows": [
     "3D-Gen_Trellis.json",
     "3D-Gen_Pixal_MV.json"
-   ]
+   ],
+   "sha256": "4ad2ec4e0879a5b5b04cd97325cc37da954a7b6edca5170b86510f17f2b2290f"
   },
   {
    "name": "pixal3d_multiview_int8_convrot.safetensors",
    "folder": "diffusion_models",
    "size": 5584555824,
    "urls": [
-    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/diffusion_models/pixal3d_multiview_int8_convrot.safetensors"
+    "https://huggingface.co/Comfy-Org/Pixal3D/resolve/f37641be376725d324c56626007cc477f1249a69/diffusion_models/pixal3d_multiview_int8_convrot.safetensors"
    ],
    "source": "huggingface.co/Comfy-Org/Pixal3D",
    "license": "MIT",
    "workflows": [
     "3D-Gen_Pixal_MV.json"
-   ]
+   ],
+   "sha256": "6b1eb3328930d921d3b57508d9c46cceec1c174dcedeebc14f176ab67d49f477"
   }
- ]
+ ],
+ "version": "2.0.0",
+ "custom_classes": [
+  "SSave3D",
+  "SMeshClay",
+  "SLoadImageOptional"
+ ],
+ "recommended_vram_gib": {
+  "3D-Gen_TripoSplat.json": 8,
+  "3D-Gen_Trellis.json": 6,
+  "3D-Gen_Pixal_MV.json": 6
+ }
 }

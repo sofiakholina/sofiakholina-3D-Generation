@@ -3,6 +3,10 @@
 This repository (workflows, installer) is GPL-3.0. It uses or is based on the following third-party work.
 Models and node packs are **not** included here: the installer downloads them from their original sources.
 
+Installer v2 additions: Copyright (c) 2026 Sofia Kholina. Existing GPL-3.0 terms apply (LICENSE).
+
+The installer uses the Windows Shell API, ComfyUI's local API, and official PyTorch wheel indexes. It downloads the pinned s_tools archive and model files from the sources below.
+
 ## Workflows
 
 The workflows are based on the ComfyUI workflow templates by Comfy Org
@@ -37,7 +41,7 @@ SOFTWARE.
 
 | Pack | Source | Version | License |
 |---|---|---|---|
-| s_tools | https://github.com/sofiakholina/sofiakholina-s_tools | 1.0.1 | GPL-3.0 |
+| s_tools | https://github.com/sofiakholina/sofiakholina-s_tools | 1.0.1 (`7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2`) | GPL-3.0 |
 
 All other nodes are built into ComfyUI (GPL-3.0).
 
@@ -46,9 +50,12 @@ All other nodes are built into ComfyUI (GPL-3.0).
 | File | Source | License |
 |---|---|---|
 | triposplat_fp16.safetensors, triposplat_vae_decoder_fp16.safetensors | huggingface.co/VAST-AI/TripoSplat | MIT |
-| flux2-vae.safetensors | huggingface.co/VAST-AI/TripoSplat (FLUX.2 VAE, Black Forest Labs) | Apache-2.0 |
+| flux2-vae.safetensors | huggingface.co/VAST-AI/TripoSplat (FLUX.2 autoencoder, Black Forest Labs) | [Apache-2.0](https://github.com/black-forest-labs/flux2#flux2-autoencoder) |
 | dino_v3_vit_h.safetensors | huggingface.co/VAST-AI/TripoSplat (DINOv3, Meta) | DINOv3 License (https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) |
-| trellis_2_int8_convrot.safetensors, trellis_2_shape_vae_bf16.safetensors | huggingface.co/Comfy-Org/TRELLIS.2 (TRELLIS.2, Microsoft) | MIT |
+| trellis_2_int8_convrot.safetensors | huggingface.co/Comfy-Org/TRELLIS.2 (TRELLIS.2, Microsoft) | MIT |
+| trellis_2_shape_vae_bf16.safetensors | huggingface.co/Comfy-Org/Pixal3D ([TRELLIS.2, Microsoft](https://huggingface.co/microsoft/TRELLIS.2-4B)) | MIT |
 | pixal3d_multiview_int8_convrot.safetensors | huggingface.co/Comfy-Org/Pixal3D | MIT |
 | dino_v3_L_naf_fp32.safetensors | huggingface.co/Comfy-Org/Pixal3D (DINOv3, Meta) | DINOv3 License (https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) |
 | birefnet.safetensors | huggingface.co/Comfy-Org/BiRefNet | MIT |
+
+The nine published file sizes and SHA-256 values were checked against Hugging Face LFS metadata on 2026-11-25. The installer keeps that source revision with each file. DINOv3 retains its upstream license; repository-wide model card tags do not replace the license for individual files.
