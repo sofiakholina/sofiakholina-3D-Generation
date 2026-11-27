@@ -181,7 +181,7 @@
   "SLoadImageOptional"
  ],
  "recommended_vram_gib": {
-  "3D-Gen_TripoSplat.json": 8,
+  "3D-Gen_TripoSplat.json": 6,
   "3D-Gen_Trellis.json": 6,
   "3D-Gen_Pixal_MV.json": 6
  }

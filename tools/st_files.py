@@ -117,6 +117,103 @@ class Journal:
                 return True
         return False
 
+    def texturing_use(self, path):
+        """Return True for a journal match, None for uncertain use, or False."""
+        if path.name.casefold() not in {"s_tools", "birefnet.safetensors", "flux2-vae.safetensors"}:
+            return False
+
+        key = canonical(path)
+        sibling = self.path.parent.parent.parent / "3D-Texturing" / "instances"
+        try:
+            journals = list(sibling.iterdir())
+        except FileNotFoundError:
+            journals = []
+        except OSError:
+            return None
+
+        uncertain = False
+        for journal in journals:
+            if journal.suffix.casefold() != ".json":
+                continue
+            try:
+                data = json.loads(journal.read_text(encoding="utf-8"))
+                claimed = data["files"]
+                models = data["used_models"]
+                nodes = data["used_nodes"]
+                paths = [*claimed.keys(), *models.values(), *nodes.values()]
+                if not all(isinstance(item, str) and os.path.isabs(item) for item in paths):
+                    raise ValueError("Invalid journal path")
+                if any(canonical(item) == key for item in paths):
+                    return True
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                uncertain = True
+        if uncertain or self.texturing_installation_traces():
+            return None
+        return False
+
+    def texturing_installation_traces(self):
+        # Check the selected instance and the Desktop profiles the launcher knows.
+        user = Path(self.instance.user)
+        profiles = [(user, list(map(Path, self.instance.folders["custom_nodes"])))]
+        appdata = os.environ.get("APPDATA")
+        try:
+            if appdata:
+                for base in self.desktop_bases(Path(appdata)):
+                    other = base / "user"
+                    if canonical(other) != canonical(user):
+                        profiles.append((other, [base / "custom_nodes"]))
+            return any(self.texturing_markers(user, nodes) for user, nodes in profiles)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return True
+
+    @staticmethod
+    def desktop_bases(appdata):
+        try:
+            path = appdata / "Comfy Desktop" / "installations.json"
+            installs = json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            installs = []
+        for item in installs:
+            location = item.get("installPath")
+            if location and item.get("status") in (None, "installed"):
+                yield Path(location) / "ComfyUI"
+        try:
+            path = appdata / "ComfyUI" / "config.json"
+            legacy = json.loads(path.read_text(encoding="utf-8-sig")).get("basePath")
+        except FileNotFoundError:
+            return
+        if legacy:
+            yield Path(legacy)
+
+    @staticmethod
+    def texturing_markers(user, node_roots):
+        # Use markers conservatively: they do not identify a shared file by path.
+        try:
+            state = json.loads((user / "sofiakholina_install.json").read_text(encoding="utf-8-sig"))
+            if not isinstance(state["packs"], dict) or "3d-texturing" in state["packs"]:
+                return True
+        except FileNotFoundError:
+            pass
+        for root in node_roots:
+            for pack in ("ComfyUI-UltraTex", "comfyui_ultratex_modular"):
+                try:
+                    (root / pack).lstat()
+                except FileNotFoundError:
+                    continue
+                return True
+
+        def raise_walk_error(error):
+            raise error
+
+        markers = {"3d-texturing.json", "3d-texturing_gguf.json",
+                   "3d-texturing_mv.json", "3d-texturing_mv_gguf.json"}
+        try:
+            user.stat()
+        except FileNotFoundError:
+            return False
+        return any(name.casefold() in markers for _, _, names in os.walk(user, onerror=raise_walk_error)
+                   for name in names)
+
     def claim(self, path, kind, snapshot):
         self.data["files"][canonical(path)] = {"kind": kind, "snapshot": snapshot}
         self.save()

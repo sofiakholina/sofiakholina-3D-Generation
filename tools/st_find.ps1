@@ -27,6 +27,23 @@ for ($i = 0; $i -lt $args.Count; $i++) {
 
 Write-Host "Copyright (c) 2026 Sofia Kholina — https://github.com/sofiakholina"
 
+$tokenType = Add-Type -Name InstallerToken -Namespace SofiaKholina -PassThru -MemberDefinition @'
+    private const int TokenElevation = 20;
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int informationClass,
+        out int elevation, int size, out int returnedSize);
+
+    public static bool IsElevated(IntPtr token) {
+        int elevation, returnedSize;
+        if (!GetTokenInformation(token, TokenElevation, out elevation, sizeof(int), out returnedSize))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return elevation != 0;
+    }
+'@
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+try { $elevated = $tokenType::IsElevated($identity.Token) } finally { $identity.Dispose() }
+
 $interactive = -not ($rest -contains "--yes")
 $langPath = Join-Path $env:LOCALAPPDATA "SofiaKholina\3D-Generation\language.txt"
 $lang = $null
@@ -37,7 +54,7 @@ if (-not $lang) {
     $lang = Get-Content -LiteralPath $langPath -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($lang -notin @("ru", "en")) {
         $lang = if ($ru) { "ru" } else { "en" }
-        if ($interactive) {
+        if ($interactive -and -not $elevated) {
             $answer = Read-Host "1) Русский  2) English  [$(if ($ru) { 1 } else { 2 })]"
             if ($answer -eq "1") { $lang = "ru" }
             if ($answer -eq "2") { $lang = "en" }
@@ -46,6 +63,11 @@ if (-not $lang) {
     $rest += @("--lang", $lang)
 }
 $ru = $lang -eq "ru"
+if ($elevated) {
+    Say "Установщик запущен от имени администратора. Это может привести к проблемам с доступом к установленным файлам.`n`nЗакройте это окно и запустите BAT-файл обычным двойным щелчком." `
+        "The installer is running as administrator. This may cause problems accessing installed files.`n`nClose this window and run the BAT file by double-clicking it normally." Yellow
+    exit 2
+}
 if ($interactive) {
     try {
         [void](New-Item -ItemType Directory -Force -Path (Split-Path $langPath -Parent))
@@ -64,15 +86,27 @@ function Stop-Discovery {
             $report = Join-Path $reportDir "diagnostic_report.txt"
             Set-Content -LiteralPath $report -Encoding UTF8 -Value "Mode: $cmd" , "Installer: 2.0.0" , "OS: $([Environment]::OSVersion.VersionString)" , "E01: ComfyUI or its Python could not be selected."
         }
-        Say "Отчёт будет здесь: $report" "The report will be here: $report" Yellow
-        Say "Отправьте отчёт разработчику: https://t.me/sofiakholina" "Send the report to the developer: https://t.me/sofiakholina" Yellow
-        if ($interactive) { Start-Process explorer.exe -ArgumentList ('/select,"' + $report + '"') }
+        Say "Отправьте мне в Telegram файл diagnostic_report.txt: https://t.me/sofiakholina" "Send me the file diagnostic_report.txt on Telegram: https://t.me/sofiakholina" Yellow
+        if ($interactive) {
+            Say "Папка с файлом откроется автоматически." "The folder containing the file will open automatically." Yellow
+            Start-Process explorer.exe -ArgumentList ('/select,"' + $report + '"')
+        }
+        Say "Путь к файлу: $report" "File path: $report" Yellow
     }
     exit 2
 }
 
 if ($interactive -and -not $comfyArg) {
-    Say "Откройте ComfyUI, для которого вы устанавливаете workflow. Дождитесь загрузки и нажмите здесь Enter. Если ComfyUI не открывается, нажмите Enter для поиска." "Open the ComfyUI installation you want to add the workflows to. Wait for it to load, then press Enter here. If ComfyUI does not open, press Enter to search." Cyan
+    $startRu = "Откройте ComfyUI, для которого вы устанавливаете workflow."
+    $startEn = "Open the ComfyUI installation you want to add the workflows to."
+    if ($cmd -eq "check") {
+        $startRu = "Откройте ComfyUI, который хотите проверить."
+        $startEn = "Open the ComfyUI installation you want to check."
+    } elseif ($cmd -eq "uninstall") {
+        $startRu = "Откройте ComfyUI, из которого хотите удалить компоненты проекта."
+        $startEn = "Open the ComfyUI installation you want to remove the project components from."
+    }
+    Say "$startRu Дождитесь его полной загрузки и нажмите здесь Enter.`nЕсли ComfyUI не открывается, нажмите Enter для поиска." "$startEn Wait for it to finish loading, then press Enter here.`nIf ComfyUI does not open, press Enter to search." Cyan
     [void](Read-Host)
 }
 
@@ -188,19 +222,21 @@ if (-not $comfyArg -and -not $pick) {
 }
 while ($found.Count -eq 0) {
     if ($rest -contains "--yes") { Say "ComfyUI не найден. Установите Comfy Desktop (https://www.comfy.org/download) или укажите путь: --comfy <папка>" "ComfyUI not found. Install Comfy Desktop (https://www.comfy.org/download) or pass --comfy <folder>"; Stop-Discovery }
-    Say "ComfyUI не найден автоматически." "ComfyUI was not found automatically."
-    Say "Если ComfyUI ещё не установлен: скачайте Comfy Desktop (https://www.comfy.org/download), выберите NVIDIA при наличии подходящей карты, откройте установку и запустите Install.bat снова." "If ComfyUI is not installed yet: download Comfy Desktop (https://www.comfy.org/download), select NVIDIA if you have a supported card, open that installation and run Install.bat again."
-    Say "Вставьте путь к папке ComfyUI (где main.py) или к папке Portable (где python_embeded) и нажмите Enter:" "Paste the path to the ComfyUI folder (with main.py) or the Portable folder (with python_embeded) and press Enter:"
+    Say "Не удалось автоматически найти ComfyUI." "Could not find ComfyUI automatically."
+    if ($cmd -ne "uninstall") {
+        Say "`nЕсли ComfyUI ещё не установлен:`n1. Скачайте Comfy Desktop: https://www.comfy.org/download`n2. Установите его с поддержкой NVIDIA, если у вас подходящая видеокарта.`n3. Откройте ComfyUI и снова запустите Install.bat." "`nIf ComfyUI is not installed yet:`n1. Download Comfy Desktop: https://www.comfy.org/download`n2. Install it with NVIDIA support if you have a supported graphics card.`n3. Open ComfyUI and run Install.bat again."
+    }
+    Say "`nЕсли ComfyUI уже установлен, откройте его папку в Проводнике, скопируйте путь из адресной строки и вставьте сюда. Укажите папку (где находится файл main.py или папка python_embeded) и нажмите Enter.`nЧтобы выйти, нажмите Enter без пути:" "`nIf ComfyUI is already installed, open its folder in File Explorer, copy the address from the address bar and paste it here. Specify the folder (with main.py or the python_embeded folder) and press Enter.`nTo exit, press Enter without a path:"
     $p = (Read-Host).Trim().Trim('"')
     if (-not $p) { Stop-Discovery }
     Probe-Folder $p
-    if ($found.Count -eq 0) { Say "В этой папке ComfyUI с Python не найден." "No ComfyUI with Python found there." }
+    if ($found.Count -eq 0) { Say "В этой папке не найдена установка ComfyUI с Python. Проверьте путь." "No ComfyUI installation with Python was found in this folder. Check the path." }
 }
 
 function Ask-OtherPath {
     # returns a ComfyUI found at a path the user pastes, or $null on empty input
     while ($true) {
-        Say "Вставьте путь к папке ComfyUI (где main.py) или к папке Portable (где python_embeded) и нажмите Enter:" "Paste the path to the ComfyUI folder (with main.py) or the Portable folder (with python_embeded) and press Enter:" Yellow
+        Say "Вставьте путь к папке ComfyUI (где находится main.py) или папке Portable (где находится python_embeded) и нажмите Enter.`nЧтобы выйти, нажмите Enter без пути:" "Paste the path to the ComfyUI folder (with main.py) or the Portable folder (with python_embeded) and press Enter.`nTo exit, press Enter without a path:" Yellow
         $p = (Read-Host).Trim().Trim('"')
         if (-not $p) { return $null }
         $saved = $script:found
@@ -209,8 +245,8 @@ function Ask-OtherPath {
         $new = $script:found
         $script:found = $saved
         if ($new.Count -eq 1) { return $new[0] }
-        if ($new.Count -gt 1) { Say "Найдено несколько Python. Укажите папку конкретной установки." "Several Python environments found. Specify the installation folder." Yellow; continue }
-        Say "В этой папке ComfyUI с Python не найден." "No ComfyUI with Python found there." Red
+        if ($new.Count -gt 1) { Say "По этому пути найдено несколько вариантов Python для ComfyUI. Укажите папку нужной установки." "Several Python environments for ComfyUI were found at this path. Specify the folder of the installation you need." Yellow; continue }
+        Say "В этой папке не найдена установка ComfyUI с Python. Проверьте путь." "No ComfyUI installation with Python was found in this folder. Check the path." Red
     }
 }
 
@@ -228,13 +264,13 @@ if ($found.Count -eq 1 -and $interactive -and -not $fromProcess) {
         $saved = $found; $found = New-Object System.Collections.ArrayList
         Probe-Folder $p
         $new = $found; $found = $saved
-        if ($new.Count -eq 1) { $sel = $new[0] } else { Say "В этой папке ComfyUI с Python не найден." "No ComfyUI with Python found there." Red; $o = Ask-OtherPath; if (-not $o) { Stop-Discovery }; $sel = $o }
+        if ($new.Count -eq 1) { $sel = $new[0] } else { Say "В этой папке не найдена установка ComfyUI с Python. Проверьте путь." "No ComfyUI installation with Python was found in this folder. Check the path." Red; $o = Ask-OtherPath; if (-not $o) { Stop-Discovery }; $sel = $o }
     }
 }
 elseif ($found.Count -gt 1) {
     if ($pick -ge 1 -and $pick -le $found.Count) { $sel = $found[$pick - 1] }
     else {
-        Say "Найдено несколько ComfyUI - выберите, с какой работать:" "Several ComfyUI found - choose which one to use:" Cyan
+        Say "Найдено несколько установок ComfyUI." "Several ComfyUI installations were found." Cyan
         for ($i = 0; $i -lt $found.Count; $i++) {
             $versionFile = Join-Path $found[$i].Comfy "comfyui_version.py"
             $match = Select-String -LiteralPath $versionFile -Pattern '__version__\s*=\s*["'']([^"'']+)' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -242,8 +278,8 @@ elseif ($found.Count -gt 1) {
             Write-Host ("  {0}) {1}   [{2}, {3}]   {4}" -f ($i + 1), $found[$i].Comfy, $found[$i].Label, $version, $found[$i].Python)
         }
         if ($rest -contains "--yes" -or $comfyArg) { Say "Выберите: --pick N" "Choose with --pick N"; Stop-Discovery }
-        Say "  0) Другая папка - нужной ComfyUI нет в списке (например, Portable лежит в другом месте)" "  0) Another folder - the ComfyUI you need is not listed (e.g. a Portable stored elsewhere)"
-        $q = "Number"; if ($ru) { $q = "Номер" }
+        Say "  0) Нужного ComfyUI нет в списке" "  0) The ComfyUI installation I need is not listed"
+        $q = "Enter the installation number and press Enter"; if ($ru) { $q = "Введите номер нужной установки и нажмите Enter" }
         do { $n = Read-Host $q } until ($n -match '^\d+$' -and [int]$n -ge 0 -and [int]$n -le $found.Count)
         if ([int]$n -eq 0) { $o = Ask-OtherPath; if (-not $o) { Stop-Discovery }; $sel = $o }
         else { $sel = $found[[int]$n - 1] }

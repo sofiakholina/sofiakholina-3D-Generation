@@ -18,6 +18,9 @@ import traceback
 import urllib.error
 import urllib.request
 
+# Embedded Python's ._pth file can omit the script directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import st_files as files
 import st_gpu as gpu
 import st_instance as runtime
@@ -41,17 +44,17 @@ def gib(size):
 
 def download_problem(error):
     if isinstance(error, PermissionError):
-        return ("Папка недоступна для записи.", "The folder is not writable.")
+        return ("Нет доступа для записи в папку.", "The folder is not writable.")
     if isinstance(error, urllib.error.HTTPError):
-        return (f"Источник вернул HTTP {error.code}.", f"The source returned HTTP {error.code}.")
+        return (f"Не удалось скачать файл: сервер вернул ошибку HTTP {error.code}.", f"Could not download the file: the server returned HTTP {error.code}.")
     if isinstance(error, urllib.error.URLError):
-        return ("Связь с источником не установлена.", "Could not connect to the source.")
+        return ("Не удалось подключиться к источнику скачивания.", "Could not connect to the download source.")
     if "space" in str(error).lower() or getattr(error, "winerror", None) in (39, 112):
         return ("Недостаточно места на диске.", "There is not enough disk space.")
     if isinstance(error, ValueError):
-        return ("Загрузка неполная или содержимое не прошло проверку.",
-                "The download is incomplete or failed verification.")
-    return ("Ошибка чтения или записи. См. отчёт.", "Read or write failed. See the report.")
+        return ("Файл скачан не полностью или не прошёл проверку целостности.",
+                "The file download is incomplete or failed integrity verification.")
+    return ("Не удалось прочитать или записать файл. Подробности в диагностическом отчёте.", "Could not read or write the file. See the diagnostic report for details.")
 
 
 def redact(text):
@@ -94,7 +97,7 @@ class Console:
             answer = False
         else:
             while True:
-                value = input(self.text(ru, en) + " [y/N] ").strip().casefold()
+                value = input(self.text(ru, en) + self.text(" (y — да, Enter — нет): ", " (y — yes, Enter — no): ")).strip().casefold()
                 if value in ("", "n", "no", "н", "нет", "y", "yes", "д", "да"):
                     answer = value in ("y", "yes", "д", "да")
                     break
@@ -130,12 +133,21 @@ class Console:
         except OSError:
             path = Path(tempfile.mkdtemp(prefix="3d-generation-report-")) / path.name
             path.write_text(report, encoding="utf-8")
-        self.tell(f"Отчёт будет здесь: {path}", f"The report will be here: {path}")
         if status != "passed":
-            self.tell(f"Если проблема осталась, отправьте отчёт разработчику: {CONTACT}",
-                      f"If the problem persists, send the report to the developer: {CONTACT}")
+            self.tell(f"Отправьте мне в Telegram файл diagnostic_report.txt: {CONTACT}",
+                      f"Send me the file diagnostic_report.txt on Telegram: {CONTACT}")
             if os.name == "nt" and not self.args.yes:
+                self.tell("Папка с файлом откроется автоматически.", "The folder containing the file will open automatically.")
                 subprocess.Popen(["explorer.exe", f'/select,"{path}"'])
+        elif self.args.command == "check":
+            self.tell(f"Если проблема осталась, отправьте мне в Telegram файл diagnostic_report.txt: {CONTACT}",
+                      f"If the problem persists, send me the file diagnostic_report.txt on Telegram: {CONTACT}")
+            if path.parent == ROOT:
+                self.tell("Файл находится в той же папке, что и Check.bat.", "The file is in the same folder as Check.bat.")
+            else:
+                self.tell("При отправке файла в Telegram вставьте путь ниже в поле «Имя файла».", "When attaching the file in Telegram, paste the path below into the File name field.")
+        if status != "passed" or self.args.command == "check":
+            self.tell(f"Путь к файлу: {path}", f"File path: {path}")
 
 
 def recycle(path):
@@ -211,11 +223,11 @@ class Setup:
                                f"base={instance.base}; user={instance.user}; flags={flags}; paths={instance.folders}")
                 return True
             if running:
-                self.ui.tell(f"Оставьте открытым только выбранный ComfyUI: {self.comfy}. Дождитесь загрузки.",
-                             f"Leave only the selected ComfyUI open: {self.comfy}. Wait for it to load.", "action", "E02")
+                self.ui.tell(f"Оставьте открытым только нужный ComfyUI:\n{self.comfy}\nДождитесь его полной загрузки.",
+                             f"Leave only the selected ComfyUI open:\n{self.comfy}\nWait for it to finish loading.", "action", "E02")
             else:
-                self.ui.tell(f"Выбранный ComfyUI закрыт или не запустился: {self.comfy}",
-                             f"The selected ComfyUI is closed or failed to start: {self.comfy}", "action", "E01")
+                self.ui.tell(f"Не удалось подключиться к выбранному ComfyUI:\n{self.comfy}",
+                             f"Could not connect to the selected ComfyUI:\n{self.comfy}", "action", "E01")
             if not self.ui.wait("Откройте его и нажмите здесь Enter. Для выхода из установщика введите 0.",
                                 "Open it and press Enter here. Enter 0 to exit the installer."):
                 return False
@@ -234,7 +246,7 @@ class Setup:
             try:
                 return self.guard()
             except RuntimeError:
-                self.ui.tell("ComfyUI ещё работает.", "ComfyUI is still running.", "action", "E02")
+                self.ui.tell("ComfyUI ещё работает. Необходимо полностью закрыть его.", "ComfyUI is still running. It needs to be closed completely.", "action", "E02")
         return False
 
     def workflows(self):
@@ -253,17 +265,30 @@ class Setup:
         default = [name for name in saved if name in known] or known
         if check and self.args.workflows is None:
             return default
-        print(self.ui.text("Выберите, какие workflow установить", "Choose which workflows to install"))
+        print(self.ui.text("Выберите, какие workflow установить:", "Choose which workflows to install:"))
         for index, name in enumerate(known, 1):
-            print(f"  {index}. {Path(name).stem}")
+            size = gib(sum(model["size"] for model in self.relevant("models", [name])))
+            label = self.ui.text(f"модели: {size}", f"models: {size}")
+            print(f"  {index}. {Path(name).stem} ({label})")
+        print(self.ui.text("\nУказан общий размер моделей каждого workflow. Общие модели скачиваются один раз.",
+                           "\nThe total model size is shown for each workflow. Shared models are downloaded only once."))
+        if set(default) == set(known):
+            print(self.ui.text("\nЧтобы установить все, просто нажмите Enter.",
+                               "\nTo install all workflows, just press Enter."))
+        else:
+            numbers = ", ".join(str(known.index(name) + 1) for name in default)
+            print(self.ui.text(f"\nEnter — установить ранее выбранные workflow: {numbers}.",
+                               f"\nPress Enter to install the previously selected workflows: {numbers}."))
         choice = self.args.workflows
         while True:
             if choice is None:
                 choice = "" if self.args.yes else input(self.ui.text(
-                    "0 — установить все, или укажите номер нужного (если два — то номера через пробел), "
-                    "далее нажать Enter.\nВаш выбор: ",
-                    "0 — install all, or enter the number of the workflow you want. "
-                    "For two workflows, separate the numbers with a space. Then press Enter.\nYour choice: "))
+                    ("0 — установить все.\n" if set(default) != set(known) else "") +
+                    "Чтобы установить отдельные workflow, введите их номера через пробел "
+                    "(например, 1 3) и нажмите Enter.\n\nВаш выбор: ",
+                    ("0 — install all.\n" if set(default) != set(known) else "") +
+                    "To install individual workflows, enter their numbers separated by spaces "
+                    "(for example, 1 3) and press Enter.\n\nYour choice: "))
             try:
                 indices = sorted({int(i) for i in choice.replace(",", " ").split()})
                 if indices == [0]:
@@ -272,7 +297,7 @@ class Setup:
                     return [known[i - 1] for i in indices] if indices else default
             except ValueError:
                 pass
-            self.ui.tell("Введите номера из списка.", "Enter numbers from the list.", "action")
+            self.ui.tell("Введите номер или номера из списка и нажмите Enter.", "Enter one or more numbers from the list, then press Enter.", "action")
             if self.args.workflows is not None:
                 return []
             choice = None
@@ -311,25 +336,20 @@ class Setup:
 
     def isolation(self):
         if self.args.kind == "comfy-desktop":
-            self.ui.tell("В Comfy Desktop создайте отдельную установку с NVIDIA. Имя можно выбрать, например "
-                         "3D-Generation. Приложение скачивать повторно не нужно. Для новой установки нужно место. "
-                         "Модели можно использовать из общей папки.",
-                         "Create a separate NVIDIA installation in Comfy Desktop. You can name it 3D-Generation. "
-                         "You can keep the Desktop app and use the shared models folder. Allow space for the new installation.",
+            self.ui.tell("Чтобы не нарушить работу ваших других workflow, рекомендуется создать отдельную установку в Comfy Desktop.\n\nВыберите NVIDIA. Название установки — например, 3D-Generation.\n\nПереустанавливать Comfy Desktop не нужно. Потребуется дополнительное место на диске. Уже имеющиеся модели можно использовать из общей папки.",
+                         "To keep your other workflows working, we recommend creating a separate installation in Comfy Desktop.\n\nSelect NVIDIA. You can name the installation 3D-Generation, for example.\n\nYou do not need to reinstall Comfy Desktop. Allow extra disk space. Existing models can be used from the shared models folder.",
                          "action")
         else:
-            self.ui.tell("Распакуйте NVIDIA Portable в отдельную папку и запустите run_nvidia_gpu.bat: "
-                         "https://github.com/Comfy-Org/ComfyUI/releases",
-                         "Extract NVIDIA Portable to a separate folder and run run_nvidia_gpu.bat: "
-                         "https://github.com/Comfy-Org/ComfyUI/releases", "action")
-        if self.ui.confirm("isolated_install", "Продолжить с отдельной установкой при следующем запуске?",
-                           "Continue with a separate installation next time?"):
+            self.ui.tell("Чтобы сохранить ваш рабочий ComfyUI:\n\n1. Скачайте NVIDIA Portable:\n   https://github.com/Comfy-Org/ComfyUI/releases\n2. Распакуйте его в отдельную папку.\n3. Запустите run_nvidia_gpu.bat.",
+                         "To keep your existing ComfyUI installation:\n\n1. Download NVIDIA Portable:\n   https://github.com/Comfy-Org/ComfyUI/releases\n2. Extract it to a separate folder.\n3. Run run_nvidia_gpu.bat.", "action")
+        if self.ui.confirm("isolated_install", "Продолжить установку workflow в отдельном ComfyUI при следующем запуске?",
+                           "Continue installing workflows in a separate ComfyUI installation the next time you run the installer?"):
             ticket = self.state / "awaiting-separate-instance"
             temp = ticket.with_suffix(".pending")
             temp.write_text(self.instance_id(), encoding="ascii")
             os.replace(temp, ticket)
-        self.ui.tell("Закройте прежний ComfyUI, откройте новую установку и повторите запуск этого BAT.",
-                     "Close the old ComfyUI, open the new installation and run this BAT again.")
+        self.ui.tell("Если решили перейти на отдельную установку, закройте прежний ComfyUI, откройте новый ComfyUI и снова запустите этот установщик.",
+                     "If you decide to switch to a separate installation, close the old ComfyUI, open the new one, and run this installer again.")
 
     def instance_id(self):
         process = self.instance.process
@@ -341,11 +361,11 @@ class Setup:
         if not ticket.is_file():
             return True
         if ticket.read_text(encoding="ascii") == self.instance_id():
-            self.ui.tell("Открыта прежняя установка. Для продолжения откройте отдельную установку ComfyUI.",
-                         "The previous installation is open. Open the separate ComfyUI installation to continue.",
+            self.ui.tell("Сейчас открыт прежний ComfyUI. Для продолжения с отдельной установкой закройте его и откройте новый ComfyUI.",
+                         "The previous ComfyUI installation is open. To continue with a separate installation, close it and open the new ComfyUI.",
                          "action", "E02")
-            if not self.ui.confirm("cancel_isolation", "Отменить переход к отдельной установке?",
-                                   "Cancel switching to a separate installation?"):
+            if not self.ui.confirm("cancel_isolation", "Отменить переход к отдельной установке и продолжить с прежним ComfyUI?",
+                                   "Cancel the switch to a separate installation and continue with the previous ComfyUI?"):
                 return False
         ticket.unlink()
         return True
@@ -358,8 +378,8 @@ class Setup:
         self.ui.record(f"Disk free at base: {shutil.disk_usage(instance.base).free}")
         minimum = self.man["comfyui_min"]
         if v < version(minimum):
-            self.ui.tell(f"Необходимо обновить ComfyUI до {minimum} или новее штатным способом.",
-                         f"Update ComfyUI to {minimum} or later using its normal update method.", "error", "E03")
+            self.ui.tell(f"Для этих workflow необходим ComfyUI версии {minimum} или новее.\nОбновите ComfyUI.",
+                         f"These workflows require ComfyUI {minimum} or later.\nUpdate ComfyUI.", "error", "E03")
             if self.args.kind == "portable":
                 self.ui.tell("В папке Portable запустите update\\update_comfyui.bat.",
                              "In the Portable folder, run update\\update_comfyui.bat.")
@@ -370,8 +390,8 @@ class Setup:
                 return self.bind(instance) and self.environment(selected, repair)
             return False
         if v > version(self.man["comfyui_tested"]):
-            self.ui.tell("Версия ComfyUI новее проверенной. Сверяем ноды с этой версией.",
-                         "This ComfyUI version is newer than the tested version. Checking node schemas.", "step")
+            self.ui.tell("У вас более новая версия ComfyUI.\nПроверяем совместимость workflow.",
+                         "Your ComfyUI version is newer than the tested version.\nChecking workflow compatibility.", "step")
         hardware = gpu.adapters()
         try:
             result = gpu.probe(instance)
@@ -384,49 +404,49 @@ class Setup:
             for name in selected:
                 limit = self.man["recommended_vram_gib"][name]
                 if result["vram"] < (limit - 0.05) * 1024**3:
-                    self.ui.tell(f"{name}: рекомендуется {limit} GB VRAM, доступно {gib(result['vram'])}.",
-                                 f"{name}: {limit} GB VRAM recommended, {gib(result['vram'])} available.", "action")
-            detail = f"{result.get('name', instance.device.get('name'))}, {gib(result['vram'])} VRAM"
-            self.ui.tell(f"Пробная операция на GPU выполнена: {detail}", f"GPU test operation passed: {detail}", "ok")
+                    self.ui.tell(f"Для {Path(name).stem} рекомендуется {limit} GB видеопамяти.\n"
+                                 f"У вашей видеокарты — {gib(result['vram'])}.\n\n"
+                                 "Установка продолжится, но при генерации возможна нехватка видеопамяти.",
+                                 f"{Path(name).stem} recommends {limit} GB of video memory.\n"
+                                 f"Your graphics card has {gib(result['vram'])}.\n\n"
+                                 "Installation will continue, but generation may run out of video memory.", "action")
+            detail = f"{result.get('name', instance.device.get('name'))} ({gib(result['vram'])})"
+            self.ui.tell(f"Видеокарта: {detail}.\nПроверка совместимости пройдена.", f"Graphics card: {detail}.\nGPU compatibility check passed.", "ok")
             return True
         if forced:
-            self.ui.tell("ComfyUI запущен в режиме CPU. Если есть подходящий GPU, запустите вариант NVIDIA без --cpu.",
-                         "ComfyUI was started in CPU mode. With a supported GPU, open the NVIDIA configuration without --cpu.",
+            self.ui.tell("ComfyUI использует процессор (CPU), а не видеокарту. Если у вас есть подходящая NVIDIA, запустите ComfyUI с поддержкой NVIDIA (без --cpu).",
+                         "ComfyUI is using the CPU instead of the graphics card. If you have a supported NVIDIA GPU, start ComfyUI with NVIDIA support (without --cpu).",
                          "action", "E04")
         elif device == "cpu" and result.get("torch", "").endswith("+cpu"):
-            self.ui.tell("Установлен PyTorch для CPU. Для этих workflow нужен GPU.",
-                         "CPU-only PyTorch is installed. These workflows require a GPU.", "action", "E04")
+            self.ui.tell("Установлена версия PyTorch для процессора (CPU). Для этих workflow нужна совместимая видеокарта.",
+                         "The CPU-only version of PyTorch is installed. These workflows need a compatible graphics card.", "action", "E04")
         else:
-            self.ui.tell("Не удалось подтвердить работу PyTorch на выбранном GPU.",
-                         "PyTorch operation on the selected GPU could not be verified.", "error", "E04")
+            self.ui.tell("Не удалось подтвердить, что PyTorch работает с выбранной видеокартой.",
+                         "Could not verify that PyTorch works with the selected graphics card.", "error", "E04")
         if not repair:
             return False
         table = json.loads((TOOLS / "torch_compatibility.json").read_text(encoding="utf-8"))
         candidate = gpu.repair_candidate(table, hardware, instance, result, v)
         if not hardware["nvidia"]:
-            self.ui.tell("Проверьте доступность нод и моделей в Comfy Cloud (https://cloud.comfy.org) "
-                         "или используйте аренду подходящего NVIDIA GPU.",
-                         "Check node and model availability in Comfy Cloud (https://cloud.comfy.org) "
-                         "or rent a supported NVIDIA GPU.", "action")
+            self.ui.tell("В этом окружении не найдена видеокарта NVIDIA. Можно арендовать подходящую видеокарту или проверить, доступны ли нужные ноды и модели в Comfy Cloud: https://cloud.comfy.org",
+                         "No NVIDIA GPU was found in this environment. You can rent a suitable GPU or check whether the required nodes and models are available in Comfy Cloud: https://cloud.comfy.org", "action")
             return False
         if not candidate or self.args.kind != "comfy-desktop" or not self.dedicated():
+            self.ui.tell("Установщик не может безопасно исправить PyTorch в текущем ComfyUI.",
+                         "The installer cannot safely repair PyTorch in the current ComfyUI installation.", "action")
             self.isolation()
             return False
         self.ui.record(f"Repair candidate: {candidate}")
-        if not self.ui.confirm("repair_torch", "Проверить и установить совместимый PyTorch в этой установке? "
-                               "Потребуется несколько GB. При сбое может потребоваться пересоздать установку.",
-                               "Check and install compatible PyTorch in this installation? "
-                               "This uses several GB. If it fails, you may need to recreate the installation."):
+        if not self.ui.confirm("repair_torch", "Для работы workflow необходимо проверить и установить совместимую версию PyTorch.\nПотребуется несколько GB на диске. При сбое может потребоваться создать эту отдельную установку заново.\n\nВыполнить проверку и замену PyTorch?",
+                               "To run the workflows, a compatible PyTorch version needs to be checked and installed.\nThis requires several GB of disk space. If it fails, you may need to recreate this separate installation.\n\nCheck and replace PyTorch?"):
             return False
         if not self.close(True):
             return False
         outcome = gpu.repair(instance.process.root, candidate, self.guard, self.ui.record)
         if outcome != "restart":
             self.ui.record(f"Repair stopped at: {outcome}")
-            self.ui.tell("Ремонт PyTorch не завершён. Если установка пакетов началась, восстановите эту "
-                         "отдельную установку или создайте её заново. Подробности в отчёте.",
-                         "PyTorch repair stopped. If package installation started, restore or recreate "
-                         "this dedicated installation. See the report.", "error", "E05")
+            self.ui.tell("Не удалось завершить исправление PyTorch. Если установка пакетов уже началась, восстановите эту отдельную установку или создайте её заново.\nПодробности в диагностическом отчёте.",
+                         "Could not finish repairing PyTorch. If package installation had already started, restore or recreate this separate installation.\nSee the diagnostic report for details.", "error", "E05")
             return False
         return self.bind(instance) and self.environment(selected, repair=False)
 
@@ -457,7 +477,7 @@ class Setup:
     def graph_message(self, name, issue):
         kind, change, param = issue
         messages = {"invalid": ("файл workflow не читается", "workflow file cannot be read"),
-                    "node": ("не зарегистрирована", "not registered"), "type": ("изменился тип входа", "input type differs"),
+                    "node": ("нода отсутствует или не загрузилась", "node is missing or failed to load"), "type": ("несовместимый тип входа", "incompatible input type"),
                     "input": ("отсутствует вход", "input missing"), "new": ("новый обязательный вход", "new required input"),
                     "model": ("модель отсутствует в списке ноды", "model missing from node options")}
         ru, en = messages[change]
@@ -469,8 +489,8 @@ class Setup:
         for name in selected:
             correct = (self.workflows() / name).is_file()
             if not correct:
-                self.ui.tell(f"{name}: файл отсутствует. Запустите Install.bat.",
-                             f"{name}: file missing. Run Install.bat.", "action", "E07")
+                self.ui.tell(f"{name}: файл workflow отсутствует. Запустите Install.bat из папки с Check.bat.",
+                             f"{name}: the workflow file is missing. Run Install.bat from the folder containing Check.bat.", "action", "E07")
             issues = self.check_graph(name, schemas, installed=True)
             for issue in issues:
                 self.graph_message(name, issue)
@@ -479,8 +499,8 @@ class Setup:
                 found, conflicts = files.node_locations(self.instance, node)
                 self.ui.record(f"{node['name']} pin={node['ref']}; found={found}; conflicts={conflicts}")
                 if len(found) != 1 or conflicts:
-                    self.ui.tell(f"{name}: проверьте папки {node['name']}.",
-                                 f"{name}: check the {node['name']} folders.", "action", "E06")
+                    self.ui.tell(f"{name}: проблема с пакетом нод {node['name']}. Подробности в диагностическом отчёте.",
+                                 f"{name}: there is a problem with the {node['name']} node pack. See the diagnostic report for details.", "action", "E06")
                     correct = False
             for model in self.relevant("models", [name]):
                 status, path = files.available_model(self.instance, model, self.journal)
@@ -506,8 +526,8 @@ class Setup:
             target = Path(self.instance.base) / "custom_nodes" / node["folder"]
             if conflicts or len(found) > 1 or (found and (self.journal.possibly_shared(target) or
                     found[0] != runtime.canonical(target) or not self.journal.owned(target, "node"))):
-                self.ui.tell(f"Папка {node['name']} сторонняя или повторяется. Проверьте отчёт.",
-                             f"The {node['name']} folder is external or duplicated. See the report.", "action", "E06")
+                self.ui.tell(f"Обнаружена сторонняя или дублирующаяся папка {node['name']}.\nУстановщик не будет её изменять.\nПодробности в диагностическом отчёте.",
+                             f"An external or duplicate folder was found for {node['name']}.\nThe installer will not modify it.\nSee the diagnostic report for details.", "action", "E06")
                 continue
             current = files.tree(target) if found else None
             if found and not self.ui.confirm("replace_nodes",
@@ -567,17 +587,17 @@ class Setup:
             else:
                 allowed.append(name)
         if not check and allowed != selected:
-            if not self.ui.confirm("install_incompatible", "Установить все выбранные workflow, включая несовместимые?",
-                                   "Install all selected workflows, including incompatible ones?"):
-                if not allowed or not self.ui.confirm("install_compatible", "Установить только совместимые workflow?",
-                                                      "Install only compatible workflows?"):
+            if not self.ui.confirm("install_incompatible", "Обнаружены несовместимые ноды. Установить все выбранные workflow, даже если некоторые могут не запуститься?",
+                                   "Incompatible nodes were found. Install all selected workflows, even if some may not run?"):
+                if not allowed or not self.ui.confirm("install_compatible", "Установить только workflow, которые прошли эту проверку совместимости?",
+                                                      "Install only the workflows that passed this compatibility check?"):
                     return 3
                 selected = allowed
         if not check:
             self.journal.data.update(selected=selected, version=self.man["version"])
         nodes = self.node_plan(selected, schemas)
         for node, dest, _ in nodes:
-            self.ui.tell(f"Требуется нода {node['name']} → {dest}", f"Required node {node['name']} → {dest}", "action")
+            self.ui.tell(f"Необходимо установить пакет нод: {node['name']}\nПапка: {dest}", f"Node pack to install: {node['name']}\nFolder: {dest}", "action")
         models = []
         for model in self.relevant("models", selected):
             status, target = files.available_model(self.instance, model, self.journal)
@@ -588,12 +608,12 @@ class Setup:
                              f"Required {model['name']} ({gib(model['size'])}) → {target}", "action")
                 models.append((model, target))
             else:
-                self.ui.tell(f"Проверьте модель {model['name']} и пути моделей: {target}",
-                             f"Check {model['name']} and the configured folders: {target}", "action", "E08")
+                self.ui.tell(f"Модель {model['name']} не прошла проверку. Проверьте файл и путь к нему: {target}",
+                             f"Model {model['name']} did not pass verification. Check the file and its path: {target}", "action", "E08")
         if models and not self.ui.confirm("models", "Скачать недостающие модели?", "Download missing models?"):
             models = []
-            self.ui.tell("Для загрузки моделей снова запустите Install.bat или Check.bat.",
-                         "Run Install.bat or Check.bat again to download the models.")
+            self.ui.tell("Для загрузки моделей снова запустите Install.bat или Check.bat из той же папки.",
+                         "Run Install.bat or Check.bat again from the same folder to download the models.")
         workflows = []
         had_conflicts = False
         if not check:
@@ -607,15 +627,13 @@ class Setup:
                         self.journal.data["installed"].append(name)
                 else:
                     had_conflicts = True
-                    self.ui.tell(f"Файл {name} сохранён. Чтобы установить файл проекта, переименуйте свой workflow "
-                                 "и повторите Install.bat.",
-                                 f"Existing {name} was kept. To install the project workflow, rename your workflow "
-                                 "and run Install.bat again.", "action", "E09")
+                    self.ui.tell(f"Workflow с таким именем уже существует: {name}.\nВаш файл оставлен без изменений.\n\nПереименуйте его в списке Workflows в ComfyUI и снова запустите Install.bat.",
+                                 f"A workflow with this name already exists: {name}.\nYour file has been left unchanged.\n\nRename it in the ComfyUI Workflows list and run Install.bat again.", "action", "E09")
         self.journal.save()
         if not (nodes or models or workflows):
             return 0 if self.verify(selected, schemas) and not had_conflicts else 2
-        if check and not self.ui.confirm("repair_files", "Восстановить перечисленные файлы?",
-                                         "Repair the listed files?"):
+        if check and not self.ui.confirm("repair_files", "Выполнить перечисленные исправления?",
+                                         "Apply the listed fixes?"):
             return 2
         if not self.close(self.dedicated()):
             return 3
@@ -626,8 +644,8 @@ class Setup:
                 self.install_node(node, path, current)
             except (OSError, ValueError) as error:
                 self.ui.record(f"{node['name']}: {error}")
-                self.ui.tell(f"Не удалось установить {node['name']}. См. отчёт.",
-                             f"Could not install {node['name']}. See the report.", "error", "E06")
+                self.ui.tell(f"Не удалось установить пакет нод {node['name']}.\nПодробности в диагностическом отчёте.",
+                             f"Could not install the {node['name']} node pack.\nSee the diagnostic report for details.", "error", "E06")
                 errors = True
         for model, path in models:
             try:
@@ -647,8 +665,8 @@ class Setup:
             if name not in self.journal.data["installed"]:
                 self.journal.data["installed"].append(name)
             self.journal.claim(path, "workflow", files.signature(path))
-        self.ui.tell("Откройте снова тот же ComfyUI.",
-                     "Reopen the same ComfyUI installation.", "step")
+        self.ui.tell("Снова откройте тот же ComfyUI и дождитесь его полной загрузки.",
+                     "Reopen the same ComfyUI installation and wait for it to finish loading.", "step")
         if not self.bind(previous):
             return 2
         environment_ok = self.environment(selected, repair=False)
@@ -676,24 +694,37 @@ class Setup:
     def uninstall(self):
         owned = self.journal.data["files"]
         if not owned:
-            self.ui.tell("Нет файлов с подтверждённым владением.", "No files with verified ownership.")
+            self.ui.tell("Не найдено файлов, которые установщик может безопасно удалить. Ваши файлы оставлены без изменений.", "No files were found that the installer can safely remove. Your files have been left unchanged.")
             return 0
         dedicated = self.dedicated()
         kinds = {"workflow"}
         for kind, ru, en in (("node", "s_tools", "s_tools"), ("model", "модели", "models")):
             if dedicated and any(item["kind"] == kind for item in owned.values()):
-                if self.ui.confirm(f"remove_{kind}s", f"Предложить переместить {ru} в Корзину?",
-                                   f"Include {en} in the files to recycle?"):
+                if self.ui.confirm(f"remove_{kind}s", f"Включить {ru} в список на удаление?",
+                                   f"Include {en} in the list of files to remove?"):
                     kinds.add(kind)
-        targets = []
+        plan = []
+        shared_with_texturing = False
         for name, item in owned.items():
             path = Path(name)
-            if item["kind"] in kinds and self.removable(item["kind"], path, item["snapshot"]):
-                self.ui.tell(f"В Корзину: {path}", f"Recycle: {path}")
+            texturing_use = self.journal.texturing_use(path) if path.exists() else False
+            shared_with_texturing |= texturing_use is True
+            remove = (texturing_use is False and item["kind"] in kinds
+                      and self.removable(item["kind"], path, item["snapshot"]))
+            plan.append((path, item, remove))
+        if shared_with_texturing:
+            self.ui.tell("Некоторые файлы также используются в 3D-Texturing. Они не будут удалены.",
+                         "Some files are also used by 3D-Texturing. They will not be removed.")
+        targets = []
+        for path, item, remove in plan:
+            if remove:
+                self.ui.tell(f"Предлагается переместить в Корзину: {path}", f"Proposed for the Recycle Bin: {path}")
                 targets.append((path, item))
             elif path.exists():
-                self.ui.tell(f"Сохранён: {path}", f"Kept: {path}")
+                self.ui.tell(f"Не будет удалён: {path}", f"Will be kept: {path}")
         if not targets:
+            self.ui.tell("Нет файлов, которые можно безопасно переместить в Корзину.",
+                         "There are no files that can safely be moved to the Recycle Bin.")
             return 0
         if not self.ui.confirm("remove_files", "Переместить перечисленные файлы в Корзину?",
                                "Move the listed files to the Recycle Bin?") or not self.close(dedicated):
@@ -701,7 +732,8 @@ class Setup:
         errors = False
         for path, item in targets:
             self.guard()
-            if self.removable(item["kind"], path, item["snapshot"]) and recycle(path):
+            if (self.removable(item["kind"], path, item["snapshot"])
+                    and self.journal.texturing_use(path) is False and recycle(path)):
                 del owned[runtime.canonical(path)]
                 if item["kind"] == "workflow":
                     self.journal.data["installed"] = [name for name in self.journal.data["installed"]
@@ -709,7 +741,9 @@ class Setup:
                 self.journal.save()
             else:
                 errors = True
-                self.ui.tell(f"Файл сохранён: {path}", f"File kept: {path}", "action", "E09")
+                self.ui.tell(f"Не удалось безопасно переместить в Корзину. Файл не удалён: {path}", f"Could not safely move to the Recycle Bin. The file was not deleted: {path}", "action", "E09")
+        if not errors:
+            self.ui.tell("Перечисленные файлы перемещены в Корзину.", "The listed files have been moved to the Recycle Bin.", "ok")
         return 2 if errors else 0
 
     def run(self):
@@ -760,16 +794,16 @@ def args_for(argv=None):
 
 
 def update_check(console, man):
-    if not console.confirm("check_update", "Проверить обновление на GitHub, если вы скачивали репозиторий давно?",
-                           "Check for an update on GitHub if you downloaded the repository a while ago?"):
+    if not console.confirm("check_update", "Проверить, доступна ли новая версия установщика?",
+                           "Check if a newer installer version is available?"):
         return True
     try:
         with urllib.request.urlopen(man["update_url"], timeout=6) as response:
             remote = json.loads(response.read(1 << 20))
         if version(remote["version"]) > version(man["version"]):
-            console.tell(f"Доступна версия {remote['version']}: {man['repo_url']}",
-                         f"Version {remote['version']} is available: {man['repo_url']}", "action")
-            return console.confirm("continue_update", "Продолжить с этой версией?", "Continue with this version?")
+            console.tell(f"Доступна новая версия установщика: {remote['version']}.\nСкачайте архив: {man['repo_url']}\nCode → Download ZIP. Распакуйте архив и запустите нужный BAT-файл из новой папки.",
+                         f"A newer installer version is available: {remote['version']}.\nDownload the archive: {man['repo_url']}\nCode → Download ZIP. Extract the archive and run the required BAT file from the new folder.", "action")
+            return console.confirm("continue_update", "Продолжить с текущей версией установщика?", "Continue with the current installer version?")
     except (OSError, ValueError, KeyError, TypeError) as error:
         console.record(f"Update check unavailable: {error}")
     return True
@@ -793,21 +827,20 @@ def main():
         result = 3
     except Exception:
         console.record(traceback.format_exc())
-        console.tell("Не удалось завершить работу. См. отчёт." if args.command != "uninstall" else
-                     "Не удалось завершить удаление. Повторите проверку через Check.bat.",
-                     "Could not finish. See the report." if args.command != "uninstall" else
-                     "Could not finish removal. Run Check.bat for diagnostics.", "error", "E10")
+        console.tell("Не удалось завершить работу установщика. Подробности в диагностическом отчёте." if args.command != "uninstall" else
+                     "Не удалось завершить удаление. Запустите Check.bat из той же папки для проверки.",
+                     "The installer could not finish. See the diagnostic report for details." if args.command != "uninstall" else
+                     "Could not finish removal. Run Check.bat from the same folder for diagnostics.", "error", "E10")
         result = 1
     status = {0: "passed", 1: "failed", 2: "action required", 3: "cancelled"}[result]
     if result == 0 and args.command != "uninstall":
-        console.tell("Все проверки пройдены. Ошибки при генерации всё ещё возможны.",
-                     "All checks passed. Errors are still possible during generation.", "ok")
-        console.tell("При проблеме запустите Check.bat и следуйте инструкциям. Если проблема осталась, "
-                     f"отправьте отчёт разработчику: {CONTACT}",
-                     "If a problem occurs, run Check.bat and follow the instructions. If it persists, "
-                     f"send the report to the developer: {CONTACT}")
+        console.tell("Все обязательные проверки пройдены. Ошибки при генерации всё ещё возможны.",
+                     "All required checks passed. Errors are still possible during generation.", "ok")
+        if args.command == "install":
+            console.tell(f"В ComfyUI откройте список Workflows.\n\nЕсли возникнут проблемы, при открытом ComfyUI запустите Check.bat. Он находится в той же папке, что и Install.bat.\n\nЕсли вы удалили эту папку, скачайте архив заново: {manifest['repo_url']}\nCode → Download ZIP. Распакуйте архив.",
+                         f"In ComfyUI, open the Workflows list.\n\nIf you encounter problems, run Check.bat while ComfyUI is open. It is in the same folder as Install.bat.\n\nIf you deleted that folder, download the archive again: {manifest['repo_url']}\nCode → Download ZIP. Extract the archive.")
     elif result == 2:
-        console.tell("Требуется действие. См. сообщения выше.", "Action required. See the messages above.", "action")
+        console.tell("Работа не завершена. Выполните указанные выше действия.", "The operation is not complete. Follow the instructions above.", "action")
     elif result == 3:
         console.tell("Работа остановлена.", "Operation stopped.", "cancel")
     if args.command != "uninstall":
@@ -817,7 +850,7 @@ def main():
         try:
             console.report(status, user)
         except OSError:
-            console.tell("Не удалось записать или открыть отчёт.", "Could not write or open the report.", "error", "E10")
+            console.tell("Не удалось сохранить или открыть диагностический отчёт.", "Could not save or open the diagnostic report.", "error", "E10")
             result = 1
     return result
 
