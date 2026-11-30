@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import traceback
 import urllib.error
@@ -28,6 +29,8 @@ import st_instance as runtime
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 CONTACT = "https://t.me/sofiakholina"
+PORTABLE_CU126 = ("https://github.com/Comfy-Org/ComfyUI/releases/latest/download/"
+                  "ComfyUI_windows_portable_nvidia_cu126.7z")
 AUTHOR = "Copyright (c) 2026 Sofia Kholina — https://github.com/sofiakholina"
 LEVEL = {"ok": ("Готово", "OK", 92), "action": ("Действие", "Action", 93),
          "error": ("Ошибка", "Error", 91), "step": ("Этап", "Step", 96), "cancel": ("Отмена", "Cancelled", 90)}
@@ -73,6 +76,7 @@ class Console:
     def __init__(self, args):
         self.args = args
         self.lines = []
+        self.report_requested = False
 
     def text(self, ru, en):
         return ru if self.args.lang == "ru" else en
@@ -134,8 +138,9 @@ class Console:
             path = Path(tempfile.mkdtemp(prefix="3d-generation-report-")) / path.name
             path.write_text(report, encoding="utf-8")
         if status != "passed":
-            self.tell(f"Отправьте мне в Telegram файл diagnostic_report.txt: {CONTACT}",
-                      f"Send me the file diagnostic_report.txt on Telegram: {CONTACT}")
+            if not self.report_requested:
+                self.tell(f"Отправьте мне в Telegram файл diagnostic_report.txt: {CONTACT}",
+                          f"Send me the file diagnostic_report.txt on Telegram: {CONTACT}")
             if os.name == "nt" and not self.args.yes:
                 self.tell("Папка с файлом откроется автоматически.", "The folder containing the file will open automatically.")
                 subprocess.Popen(["explorer.exe", f'/select,"{path}"'])
@@ -203,6 +208,7 @@ class Setup:
         self.comfy = args.comfy
         self.instance = None
         self.graphs = {}
+        self.previous_e04_routes = set()
         self.state = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "SofiaKholina" / "3D-Generation"
 
     def bind(self, previous=None):
@@ -334,8 +340,26 @@ class Setup:
         return True
 
 
-    def isolation(self):
-        if self.args.kind == "comfy-desktop":
+    def isolation(self, *, e04_route=None):
+        if e04_route == "portable-cu126":
+            self.ui.tell(
+                "Установленная версия PyTorch не поддерживает вашу видеокарту.\n\n"
+                "Рекомендуется использовать специальную версию ComfyUI для старых видеокарт NVIDIA.\n\n"
+                f"1. Скачайте ComfyUI Portable с CUDA 12.6:\n   {PORTABLE_CU126}\n"
+                "2. Распакуйте архив в отдельную папку.\n"
+                "3. Закройте текущий ComfyUI.\n"
+                "4. Запустите run_nvidia_gpu.bat из новой папки.\n"
+                "5. Снова запустите Install.bat.\n\n"
+                "Удалять текущий ComfyUI не нужно.",
+                "The installed version of PyTorch does not support your graphics card.\n\n"
+                "We recommend using a special version of ComfyUI for older NVIDIA graphics cards.\n\n"
+                f"1. Download ComfyUI Portable with CUDA 12.6:\n   {PORTABLE_CU126}\n"
+                "2. Extract the archive to a separate folder.\n"
+                "3. Close your current ComfyUI.\n"
+                "4. Run run_nvidia_gpu.bat from the new folder.\n"
+                "5. Run Install.bat again.\n\n"
+                "You do not need to remove your current ComfyUI installation.", "action", "E04")
+        elif self.args.kind == "comfy-desktop":
             self.ui.tell("Чтобы не нарушить работу ваших других workflow, рекомендуется создать отдельную установку в Comfy Desktop.\n\nВыберите NVIDIA. Название установки — например, 3D-Generation.\n\nПереустанавливать Comfy Desktop не нужно. Потребуется дополнительное место на диске. Уже имеющиеся модели можно использовать из общей папки.",
                          "To keep your other workflows working, we recommend creating a separate installation in Comfy Desktop.\n\nSelect NVIDIA. You can name the installation 3D-Generation, for example.\n\nYou do not need to reinstall Comfy Desktop. Allow extra disk space. Existing models can be used from the shared models folder.",
                          "action")
@@ -345,11 +369,22 @@ class Setup:
         if self.ui.confirm("isolated_install", "Продолжить установку workflow в отдельном ComfyUI при следующем запуске?",
                            "Continue installing workflows in a separate ComfyUI installation the next time you run the installer?"):
             ticket = self.state / "awaiting-separate-instance"
+            details = ticket.with_suffix(".e04")
+            identity = self.instance_id()
+            # Preserve the identity-only marker used by earlier installer versions.
+            if e04_route:
+                pending = details.with_suffix(".e04-pending")
+                routes = sorted(self.previous_e04_routes | {e04_route})
+                pending.write_text("\n".join([identity, *routes]), encoding="ascii")
+                os.replace(pending, details)
+            else:
+                details.unlink(missing_ok=True)
             temp = ticket.with_suffix(".pending")
-            temp.write_text(self.instance_id(), encoding="ascii")
+            temp.write_text(identity, encoding="ascii")
             os.replace(temp, ticket)
-        self.ui.tell("Если решили перейти на отдельную установку, закройте прежний ComfyUI, откройте новый ComfyUI и снова запустите этот установщик.",
-                     "If you decide to switch to a separate installation, close the old ComfyUI, open the new one, and run this installer again.")
+        if e04_route != "portable-cu126":
+            self.ui.tell("Если решили перейти на отдельную установку, закройте прежний ComfyUI, откройте новый ComfyUI и снова запустите этот установщик.",
+                         "If you decide to switch to a separate installation, close the old ComfyUI, open the new one, and run this installer again.")
 
     def instance_id(self):
         process = self.instance.process
@@ -357,17 +392,28 @@ class Setup:
         return hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest()
 
     def verify_separate_instance(self):
+        self.previous_e04_routes.clear()
         ticket = self.state / "awaiting-separate-instance"
         if not ticket.is_file():
             return True
-        if ticket.read_text(encoding="ascii") == self.instance_id():
+        origin = ticket.read_text(encoding="ascii")
+        details = ticket.with_suffix(".e04")
+        if origin == self.instance_id():
             self.ui.tell("Сейчас открыт прежний ComfyUI. Для продолжения с отдельной установкой закройте его и откройте новый ComfyUI.",
                          "The previous ComfyUI installation is open. To continue with a separate installation, close it and open the new ComfyUI.",
                          "action", "E02")
             if not self.ui.confirm("cancel_isolation", "Отменить переход к отдельной установке и продолжить с прежним ComfyUI?",
                                    "Cancel the switch to a separate installation and continue with the previous ComfyUI?"):
                 return False
+        elif details.is_file():
+            recorded_origin, _, history = details.read_text(encoding="ascii", errors="replace").partition("\n")
+            routes = set(history.splitlines())
+            if recorded_origin == origin and routes and routes <= {"desktop", "portable-cu126"}:
+                self.previous_e04_routes.update(routes)
+                self.ui.record(f"Checking a different instance after E04 guidance: {sorted(routes)}")
+                return True
         ticket.unlink()
+        details.unlink(missing_ok=True)
         return True
 
     def environment(self, selected, repair=True):
@@ -401,6 +447,11 @@ class Setup:
         forced = "--cpu" in instance.process.args
         self.ui.record(f"Adapters: {hardware}; ComfyUI device: {instance.device}; Torch probe: {result}")
         if device == "cuda" and not forced and result.get("ok") and result.get("matches_server") and result.get("cuda"):
+            if self.previous_e04_routes:
+                ticket = self.state / "awaiting-separate-instance"
+                ticket.unlink(missing_ok=True)
+                ticket.with_suffix(".e04").unlink(missing_ok=True)
+                self.previous_e04_routes.clear()
             for name in selected:
                 limit = self.man["recommended_vram_gib"][name]
                 if result["vram"] < (limit - 0.05) * 1024**3:
@@ -413,36 +464,88 @@ class Setup:
             detail = f"{result.get('name', instance.device.get('name'))} ({gib(result['vram'])})"
             self.ui.tell(f"Видеокарта: {detail}.\nПроверка совместимости пройдена.", f"Graphics card: {detail}.\nGPU compatibility check passed.", "ok")
             return True
+        cpu_only = device == "cpu" and result.get("torch", "").endswith("+cpu")
         if forced:
+            self.ui.record("E04 guidance: restart ComfyUI without --cpu")
             self.ui.tell("ComfyUI использует процессор (CPU), а не видеокарту. Если у вас есть подходящая NVIDIA, запустите ComfyUI с поддержкой NVIDIA (без --cpu).",
                          "ComfyUI is using the CPU instead of the graphics card. If you have a supported NVIDIA GPU, start ComfyUI with NVIDIA support (without --cpu).",
                          "action", "E04")
-        elif device == "cpu" and result.get("torch", "").endswith("+cpu"):
+        elif cpu_only:
             self.ui.tell("Установлена версия PyTorch для процессора (CPU). Для этих workflow нужна совместимая видеокарта.",
                          "The CPU-only version of PyTorch is installed. These workflows need a compatible graphics card.", "action", "E04")
-        else:
-            self.ui.tell("Не удалось подтвердить, что PyTorch работает с выбранной видеокартой.",
-                         "Could not verify that PyTorch works with the selected graphics card.", "error", "E04")
-        if not repair:
-            return False
-        table = json.loads((TOOLS / "torch_compatibility.json").read_text(encoding="utf-8"))
-        candidate = gpu.repair_candidate(table, hardware, instance, result, v)
-        if not hardware["nvidia"]:
+        if not hardware["nvidia"] and repair:
+            self.ui.record("E04 guidance: no NVIDIA adapter detected")
             self.ui.tell("В этом окружении не найдена видеокарта NVIDIA. Можно арендовать подходящую видеокарту или проверить, доступны ли нужные ноды и модели в Comfy Cloud: https://cloud.comfy.org",
-                         "No NVIDIA GPU was found in this environment. You can rent a suitable GPU or check whether the required nodes and models are available in Comfy Cloud: https://cloud.comfy.org", "action")
+                         "No NVIDIA GPU was found in this environment. You can rent a suitable GPU or check whether the required nodes and models are available in Comfy Cloud: https://cloud.comfy.org",
+                         "action", None if forced or cpu_only else "E04")
             return False
-        if not candidate or self.args.kind != "comfy-desktop" or not self.dedicated():
-            self.ui.tell("Установщик не может безопасно исправить PyTorch в текущем ComfyUI.",
-                         "The installer cannot safely repair PyTorch in the current ComfyUI installation.", "action")
-            self.isolation()
+        if forced:
             return False
-        self.ui.record(f"Repair candidate: {candidate}")
+
+        capability = gpu.selected_capability(hardware, instance, result)
+        pascal_mismatch = capability == "6.1" and not result.get("ok") and (
+            "no kernel image" in result.get("error", "").lower())
+        if capability is None and device == "cuda":
+            self.ui.record("E04: selected NVIDIA GPU identity could not be confirmed")
+        if pascal_mismatch:
+            self.ui.record("E04: PyTorch CUDA kernel is incompatible with the confirmed NVIDIA sm_61 GPU")
+
+        candidate = None
+        if repair:
+            table = json.loads((TOOLS / "torch_compatibility.json").read_text(encoding="utf-8"))
+            candidate = gpu.repair_candidate(table, hardware, instance, result, v, record=self.ui.record)
+        else:
+            self.ui.record("E04: automatic repair and switching are disabled for the repeat check")
+        if candidate and self.args.kind != "comfy-desktop":
+            self.ui.record(f"PyTorch repair unavailable in the selected environment type: {self.args.kind}")
+            candidate = None
+        if candidate and not self.dedicated():
+            self.ui.record("PyTorch repair unavailable: the current Desktop installation is not safe to modify")
+            if "desktop" not in self.previous_e04_routes:
+                self.ui.record("E04 guidance: separate Comfy Desktop")
+                self.ui.tell("Установщик не может безопасно исправить PyTorch в текущем ComfyUI.",
+                             "The installer cannot safely repair PyTorch in the current ComfyUI installation.",
+                             "action", None if cpu_only else "E04")
+                self.isolation(e04_route="desktop")
+                return False
+            self.ui.record("E04: a separate Desktop was already recommended")
+            candidate = None
+        if not candidate:
+            # An embedded installation may also have been selected via a manual path.
+            portable = self.args.kind == "portable" or Path(sys.prefix).name.casefold() == "python_embeded"
+            already_cu126 = portable and (result.get("cuda") == "12.6" or
+                                          str(system.get("pytorch_version", "")).endswith("+cu126"))
+            if already_cu126:
+                self.ui.record("E04: the selected Portable already uses CUDA 12.6")
+            elif "portable-cu126" in self.previous_e04_routes:
+                self.ui.record("E04: Portable CUDA 12.6 was already recommended")
+            if (repair and pascal_mismatch and sysconfig.get_platform() == "win-amd64"
+                    and not already_cu126 and "portable-cu126" not in self.previous_e04_routes):
+                self.ui.record("E04 guidance: official ComfyUI Portable CUDA 12.6")
+                self.isolation(e04_route="portable-cu126")
+            else:
+                self.ui.record("E04 guidance: diagnostic report")
+                if not cpu_only:
+                    self.ui.tell("Установщик не может автоматически исправить проблему с PyTorch в вашей конфигурации.\n\n"
+                                 f"Пришлите файл diagnostic_report.txt автору workflow в Telegram: {CONTACT}",
+                                 "The installer cannot automatically fix the PyTorch issue in your configuration.\n\n"
+                                 f"Send the diagnostic_report.txt file to the workflow author on Telegram: {CONTACT}", "action", "E04")
+                    self.ui.report_requested = True
+            return False
+        if not cpu_only:
+            self.ui.tell("Проверка PyTorch на выбранной видеокарте не пройдена.",
+                         "PyTorch failed the check on the selected graphics card.", "action", "E04")
+        self.ui.record(f"E04 guidance: repair PyTorch in place; candidate: {candidate}")
         if not self.ui.confirm("repair_torch", "Для работы workflow необходимо проверить и установить совместимую версию PyTorch.\nПотребуется несколько GB на диске. При сбое может потребоваться создать эту отдельную установку заново.\n\nВыполнить проверку и замену PyTorch?",
                                "To run the workflows, a compatible PyTorch version needs to be checked and installed.\nThis requires several GB of disk space. If it fails, you may need to recreate this separate installation.\n\nCheck and replace PyTorch?"):
             return False
         if not self.close(True):
             return False
-        outcome = gpu.repair(instance.process.root, candidate, self.guard, self.ui.record)
+        try:
+            outcome = gpu.repair(instance.process.root, candidate, self.guard, self.ui.record)
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            self.ui.record(f"PyTorch repair error: {error}")
+            outcome = "exception"
         if outcome != "restart":
             self.ui.record(f"Repair stopped at: {outcome}")
             self.ui.tell("Не удалось завершить исправление PyTorch. Если установка пакетов уже началась, восстановите эту отдельную установку или создайте её заново.\nПодробности в диагностическом отчёте.",

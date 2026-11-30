@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- Уточнены диагностика и рекомендации при несовместимости PyTorch с видеокартой.
+- Служебная нода загрузки 3D-просмотрщика перенесена внутрь подграфа.
+- Improved diagnostics and guidance when PyTorch is incompatible with the graphics card.
+- Moved the internal 3D viewer loader node into the subgraph.
+
 ## 2.0.0
 
 - Install и Check сверяют запущенный экземпляр, проверяют GPU, ноды и модели и формируют диагностический отчёт.

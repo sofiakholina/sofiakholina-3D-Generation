@@ -101,33 +101,71 @@ def probe(instance):
     return data
 
 
-def repair_candidate(table, hardware, instance, result, version):
+def selected_capability(hardware, instance, result=None):
+    """Identify a single NVIDIA adapter without assuming CUDA and nvidia-smi order match."""
+    gpus = hardware["nvidia"]
+    if (len(gpus) != 1 or instance.device.get("type") != "cuda"
+            or "--cpu" in instance.process.args or "--directml" in instance.process.args):
+        return None
+    adapter = gpus[0]
+    name = adapter.get("name", "").strip().casefold()
+    server_name = re.sub(r"^cuda:\d+\s+", "", instance.device.get("name", ""), flags=re.I)
+    server_name = server_name.partition(" : ")[0].strip().casefold()
+    capability = adapter.get("capability", "")
+    if not name or name != server_name:
+        return None
+    reported = capability if re.fullmatch(r"\d+\.\d+", capability) else None
+    if result is None:
+        return reported
+    probed = result.get("capability", "")
+    if (result.get("matches_server") and result.get("count") == 1
+            and result.get("name", "").strip().casefold() == name
+            and re.fullmatch(r"\d+\.\d+", probed)
+            and reported in (None, probed)):
+        return probed
+    return None
+
+
+def repair_candidate(table, hardware, instance, result, version, *, record=None):
+    def unavailable(reason):
+        if record is not None:
+            record(f"PyTorch repair unavailable: {reason}")
+        return None
+
     gpus = hardware["nvidia"]
     if (instance.device.get("type") not in ("cuda", "cpu")
-            or "--cpu" in instance.process.args or "--directml" in instance.process.args
-            or len(gpus) != 1 or sysconfig.get_config_var("Py_GIL_DISABLED") == 1):
-        return None
+            or "--cpu" in instance.process.args or "--directml" in instance.process.args):
+        return unavailable("ComfyUI is not running in an eligible device mode")
+    if len(gpus) != 1:
+        return unavailable("a single NVIDIA adapter could not be identified")
+    if sysconfig.get_config_var("Py_GIL_DISABLED") == 1:
+        return unavailable("unsupported Python ABI")
     gpu = gpus[0]
     if instance.device["type"] == "cuda":
-        error = result.get("error", "").lower()
         if (not result.get("matches_server") or result.get("count") != 1
-                or gpu["capability"] != result.get("capability")
-                or not any(message in error for message in
-                           ("no kernel image", "not compatible", "invalid device function"))):
-            return None
+                or gpu["capability"] != result.get("capability")):
+            return unavailable("GPU identity or probe match with the selected server was not verified")
+        error = result.get("error", "").lower()
+        if not any(message in error for message in
+                   ("no kernel image", "not compatible", "invalid device function")):
+            return unavailable("the CUDA probe did not report an eligible compatibility error")
     elif not result.get("torch", "").endswith("+cpu"):
-        return None
+        return unavailable("a CPU-only PyTorch build was not detected")
     if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", gpu["driver"]):
-        return None
+        return unavailable("unknown NVIDIA driver version")
     driver = tuple(map(int, gpu["driver"].split(".")))
     for combo in table["combinations"]:
         if (combo["platform"] == sysconfig.get_platform() and combo["python"] ==
                 f"{sys.version_info.major}.{sys.version_info.minor}" and combo["compute_capability"] == gpu["capability"]
-                and driver >= tuple(map(int, combo["min_driver"].split(".")))
-                and tuple(map(int, combo["min_comfyui"].split("."))) <= version <=
-                tuple(map(int, combo["max_comfyui"].split(".")))):
-            return combo
-    return None
+                and driver >= tuple(map(int, combo["min_driver"].split(".")))):
+            minimum = tuple(map(int, combo["min_comfyui"].split(".")))
+            maximum = tuple(map(int, combo["max_comfyui"].split(".")))
+            if minimum <= version <= maximum:
+                return combo
+            if record is not None:
+                record(f"PyTorch repair: ComfyUI version {version} outside "
+                       f"the approved range {combo['min_comfyui']}–{combo['max_comfyui']}")
+    return unavailable("no approved combination for the detected configuration")
 
 
 def requirements_ok(root, versions, *, dedicated=False):
