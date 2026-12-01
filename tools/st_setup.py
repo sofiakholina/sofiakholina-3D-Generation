@@ -94,16 +94,18 @@ class Console:
     def record(self, text):
         self.lines.append(str(text))
 
-    def confirm(self, key, ru, en):
+    def confirm(self, key, ru, en, *, default_yes=False):
         if key in self.args.answers:
             answer = self.args.answers[key]
         elif self.args.yes:
             answer = False
         else:
+            suffix = (self.text(" (Enter — да, n — нет): ", " (Enter — yes, n — no): ") if default_yes
+                      else self.text(" (y — да, Enter — нет): ", " (y — yes, Enter — no): "))
             while True:
-                value = input(self.text(ru, en) + self.text(" (y — да, Enter — нет): ", " (y — yes, Enter — no): ")).strip().casefold()
+                value = input(self.text(ru, en) + suffix).strip().casefold()
                 if value in ("", "n", "no", "н", "нет", "y", "yes", "д", "да"):
-                    answer = value in ("y", "yes", "д", "да")
+                    answer = value in ("y", "yes", "д", "да") or (value == "" and default_yes)
                     break
         self.record(f"Decision {key}: {answer}")
         return answer
@@ -237,6 +239,13 @@ class Setup:
             if not self.ui.wait("Откройте его и нажмите здесь Enter. Для выхода из установщика введите 0.",
                                 "Open it and press Enter here. Enter 0 to exit the installer."):
                 return False
+
+    def reopen(self, previous):
+        if not self.args.yes and not self.ui.wait(
+                "Снова откройте тот же ComfyUI.\nДождитесь его полной загрузки и нажмите здесь Enter.\nДля выхода из установщика введите 0.",
+                "Reopen the same ComfyUI installation.\nWait for it to finish loading, then press Enter here.\nEnter 0 to exit the installer."):
+            return False
+        return self.bind(previous)
 
     def guard(self):
         if runtime.processes():
@@ -551,7 +560,7 @@ class Setup:
             self.ui.tell("Не удалось завершить исправление PyTorch. Если установка пакетов уже началась, восстановите эту отдельную установку или создайте её заново.\nПодробности в диагностическом отчёте.",
                          "Could not finish repairing PyTorch. If package installation had already started, restore or recreate this separate installation.\nSee the diagnostic report for details.", "error", "E05")
             return False
-        return self.bind(instance) and self.environment(selected, repair=False)
+        return self.reopen(instance) and self.environment(selected, repair=False)
 
     def schemas(self):
         instance = self.instance
@@ -577,7 +586,7 @@ class Setup:
                 return [("JSON", "invalid", "")]
         return files.workflow_issues(graph, schemas, [m["name"] for m in self.relevant("models", [name])])
 
-    def graph_message(self, name, issue):
+    def graph_message(self, name, issue, missing_models=()):
         kind, change, param = issue
         messages = {"invalid": ("файл workflow не читается", "workflow file cannot be read"),
                     "node": ("нода отсутствует или не загрузилась", "node is missing or failed to load"), "type": ("несовместимый тип входа", "incompatible input type"),
@@ -585,18 +594,20 @@ class Setup:
                     "model": ("модель отсутствует в списке ноды", "model missing from node options")}
         ru, en = messages[change]
         code = "E06" if kind in self.man["custom_classes"] else "E07"
-        self.ui.tell(f"{name} / {kind}: {ru} {param}", f"{name} / {kind}: {en} {param}", "action", code)
+        if code == "E07" and change == "model" and param in missing_models:
+            self.ui.record(f"{code}: {name} / {kind}: {en} {param}")
+        else:
+            self.ui.tell(f"{name} / {kind}: {ru} {param}", f"{name} / {kind}: {en} {param}", "action", code)
 
     def verify(self, selected, schemas):
         ready = True
+        reported_missing = set()
         for name in selected:
             correct = (self.workflows() / name).is_file()
             if not correct:
                 self.ui.tell(f"{name}: файл workflow отсутствует. Запустите Install.bat из папки с Check.bat.",
                              f"{name}: the workflow file is missing. Run Install.bat from the folder containing Check.bat.", "action", "E07")
             issues = self.check_graph(name, schemas, installed=True)
-            for issue in issues:
-                self.graph_message(name, issue)
             correct &= not issues
             for node in self.relevant("nodes", [name]):
                 found, conflicts = files.node_locations(self.instance, node)
@@ -605,13 +616,23 @@ class Setup:
                     self.ui.tell(f"{name}: проблема с пакетом нод {node['name']}. Подробности в диагностическом отчёте.",
                                  f"{name}: there is a problem with the {node['name']} node pack. See the diagnostic report for details.", "action", "E06")
                     correct = False
+            missing_models = set()
             for model in self.relevant("models", [name]):
                 status, path = files.available_model(self.instance, model, self.journal)
                 self.ui.record(f"{name}: {model['name']} {status} at {path}")
                 if status != "ok":
+                    correct = False
+                    if status == "missing":
+                        missing_models.add(model["name"])
+                        model_key = (model["folder"], model["name"])
+                        if model_key in reported_missing:
+                            self.ui.record(f"E08: {name}: check model {model['name']}.")
+                            continue
+                        reported_missing.add(model_key)
                     self.ui.tell(f"{name}: проверьте модель {model['name']}.",
                                  f"{name}: check model {model['name']}.", "action", "E08")
-                    correct = False
+            for issue in issues:
+                self.graph_message(name, issue, missing_models)
             if correct:
                 self.ui.tell(name, name, "ok")
             ready &= correct
@@ -713,7 +734,8 @@ class Setup:
             else:
                 self.ui.tell(f"Модель {model['name']} не прошла проверку. Проверьте файл и путь к нему: {target}",
                              f"Model {model['name']} did not pass verification. Check the file and its path: {target}", "action", "E08")
-        if models and not self.ui.confirm("models", "Скачать недостающие модели?", "Download missing models?"):
+        if models and not self.ui.confirm("models", "Скачать недостающие модели?",
+                                          "Download missing models?", default_yes=True):
             models = []
             self.ui.tell("Для загрузки моделей снова запустите Install.bat или Check.bat из той же папки.",
                          "Run Install.bat or Check.bat again from the same folder to download the models.")
@@ -768,9 +790,7 @@ class Setup:
             if name not in self.journal.data["installed"]:
                 self.journal.data["installed"].append(name)
             self.journal.claim(path, "workflow", files.signature(path))
-        self.ui.tell("Снова откройте тот же ComfyUI и дождитесь его полной загрузки.",
-                     "Reopen the same ComfyUI installation and wait for it to finish loading.", "step")
-        if not self.bind(previous):
+        if not self.reopen(previous):
             return 2
         environment_ok = self.environment(selected, repair=False)
         files_ok = self.verify(selected, self.schemas())
