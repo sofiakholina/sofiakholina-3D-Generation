@@ -36,7 +36,7 @@
 
 ## 2. Скачайте ноды
 
-[s_tools](https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2): распакуйте, назовите папку `s_tools` и положите в:
+[s_tools](https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/a80f6e8bda8f31b69e67d1dbca8243ba8880ab40): распакуйте, назовите папку `s_tools` и положите в:
 
 - Comfy Desktop: `C:\Users\<имя пользователя>\AppData\Local\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\custom_nodes`
 - Portable: `<папка, куда вы распаковали Portable>\ComfyUI_windows_portable\ComfyUI\custom_nodes`
@@ -88,7 +88,7 @@ Only for your workflow.
 
 ## 2. Download the nodes
 
-[s_tools](https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2): unzip, name the folder `s_tools` and put it into:
+[s_tools](https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/a80f6e8bda8f31b69e67d1dbca8243ba8880ab40): unzip, name the folder `s_tools` and put it into:
 
 - Comfy Desktop: `C:\Users\<user name>\AppData\Local\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI\custom_nodes`
 - Portable: `<folder where you unpacked Portable>\ComfyUI_windows_portable\ComfyUI\custom_nodes`

@@ -27,10 +27,10 @@
     "ultratex.py"
    ],
    "own": true,
-   "ref": "7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2",
-   "label": "1.0.1",
-   "sha256": "f230b34d62251babd148a1d3e0fc72dfd05044fbda02a83bf165a7b9ed21b027",
-   "url": "https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2",
+   "ref": "a80f6e8bda8f31b69e67d1dbca8243ba8880ab40",
+   "label": "a80f6e8",
+   "sha256": "dcb9ab9082e5a70e8e2548327195307883c361b9ab4be29a7ed664502ead5fd9",
+   "url": "https://codeload.github.com/sofiakholina/sofiakholina-s_tools/zip/a80f6e8bda8f31b69e67d1dbca8243ba8880ab40",
    "pip": [],
    "groups": [
     "base"
@@ -174,7 +174,7 @@
    "sha256": "6b1eb3328930d921d3b57508d9c46cceec1c174dcedeebc14f176ab67d49f477"
   }
  ],
- "version": "2.0.1",
+ "version": "2.0.2",
  "custom_classes": [
   "SSave3D",
   "SMeshClay",

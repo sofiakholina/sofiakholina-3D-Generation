@@ -648,12 +648,15 @@ class Setup:
                 self.journal.data["used_nodes"][node["name"]] = found[0]
                 continue
             target = Path(self.instance.base) / "custom_nodes" / node["folder"]
+            owned = self.journal.owned(target, "node") if found else None
+            current = (files.tree(target)
+                       if owned and found == [runtime.canonical(target)] and not conflicts else None)
             if conflicts or len(found) > 1 or (found and (self.journal.possibly_shared(target) or
-                    found[0] != runtime.canonical(target) or not self.journal.owned(target, "node"))):
+                    self.journal.texturing_use(target) is not False or
+                    current is None or not current.items() <= owned["snapshot"].items())):
                 self.ui.tell(f"Обнаружена сторонняя или дублирующаяся папка {node['name']}.\nУстановщик не будет её изменять.\nПодробности в диагностическом отчёте.",
                              f"An external or duplicate folder was found for {node['name']}.\nThe installer will not modify it.\nSee the diagnostic report for details.", "action", "E06")
                 continue
-            current = files.tree(target) if found else None
             if found and not self.ui.confirm("replace_nodes",
                                              f"Сделать резервную копию и восстановить {node['name']}?",
                                              f"Back up and repair {node['name']}?"):
@@ -943,7 +946,8 @@ def main():
         manifest = json.loads((TOOLS / "manifest.json").read_text(encoding="utf-8"))
         setup = Setup(args, console, manifest)
         modes = {"install": "Установка", "check": "Проверка", "uninstall": "Удаление"}
-        title = f"{manifest['name']} {manifest['version']}"
+        console.record(f"Installer: {manifest['version']}")
+        title = manifest["name"]
         console.tell(f"{modes[args.command]} · {title}", f"{args.command.capitalize()} · {title}", "step")
         result = setup.run() if args.command == "uninstall" or update_check(console, manifest) else 3
     except (KeyboardInterrupt, EOFError):

@@ -41,7 +41,7 @@ SOFTWARE.
 
 | Pack | Source | Version | License |
 |---|---|---|---|
-| s_tools | https://github.com/sofiakholina/sofiakholina-s_tools | 1.0.1 (`7a3bc7f8acd2f495aac7e27d14fc2a51b703d2e2`) | GPL-3.0 |
+| s_tools | https://github.com/sofiakholina/sofiakholina-s_tools | `a80f6e8bda8f31b69e67d1dbca8243ba8880ab40` | GPL-3.0 |
 
 All other nodes are built into ComfyUI (GPL-3.0).
 
