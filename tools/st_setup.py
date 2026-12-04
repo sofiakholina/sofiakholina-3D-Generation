@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import st_files as files
 import st_gpu as gpu
 import st_instance as runtime
+import st_s_tools
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
@@ -601,6 +602,7 @@ class Setup:
 
     def verify(self, selected, schemas):
         ready = True
+        pack_ok = st_s_tools.Pack(self).ready(schemas)
         reported_missing = set()
         for name in selected:
             correct = (self.workflows() / name).is_file()
@@ -612,7 +614,8 @@ class Setup:
             for node in self.relevant("nodes", [name]):
                 found, conflicts = files.node_locations(self.instance, node)
                 self.ui.record(f"{node['name']} pin={node['ref']}; found={found}; conflicts={conflicts}")
-                if len(found) != 1 or conflicts:
+                node_ok = pack_ok if node["folder"] == "s_tools" else not (len(found) != 1 or conflicts)
+                if not node_ok:
                     self.ui.tell(f"{name}: проблема с пакетом нод {node['name']}. Подробности в диагностическом отчёте.",
                                  f"{name}: there is a problem with the {node['name']} node pack. See the diagnostic report for details.", "action", "E06")
                     correct = False
@@ -641,6 +644,8 @@ class Setup:
     def node_plan(self, selected, schemas):
         changes = []
         for node in self.relevant("nodes", selected):
+            if node["folder"] == "s_tools":
+                continue
             found, conflicts = files.node_locations(self.instance, node)
             compatible = not any(issue[0] in self.man["custom_classes"] and issue[1] != "model"
                                  for name in selected for issue in self.check_graph(name, schemas))
@@ -723,6 +728,10 @@ class Setup:
         if not check:
             self.journal.data.update(selected=selected, version=self.man["version"])
         nodes = self.node_plan(selected, schemas)
+        pack = st_s_tools.Pack(self)
+        pack_plan = pack.plan(schemas)
+        if pack_plan and pack_plan[1] is None:
+            self.ui.tell("Необходимо установить пакет нод: s_tools", "Node pack to install: s_tools", "action")
         for node, dest, _ in nodes:
             self.ui.tell(f"Необходимо установить пакет нод: {node['name']}\nПапка: {dest}", f"Node pack to install: {node['name']}\nFolder: {dest}", "action")
         models = []
@@ -758,14 +767,30 @@ class Setup:
                     self.ui.tell(f"Workflow с таким именем уже существует: {name}.\nВаш файл оставлен без изменений.\n\nПереименуйте его в списке Workflows в ComfyUI и снова запустите Install.bat.",
                                  f"A workflow with this name already exists: {name}.\nYour file has been left unchanged.\n\nRename it in the ComfyUI Workflows list and run Install.bat again.", "action", "E09")
         self.journal.save()
-        if not (nodes or models or workflows):
+        if not (nodes or models or workflows or pack_plan):
             return 0 if self.verify(selected, schemas) and not had_conflicts else 2
-        if check and not self.ui.confirm("repair_files", "Выполнить перечисленные исправления?",
-                                         "Apply the listed fixes?"):
+        pack_confirmed = pack_plan and pack_plan[1] is not None
+        if check and (nodes or models or workflows or not pack_confirmed) and not self.ui.confirm(
+                "repair_files", "Выполнить перечисленные исправления?", "Apply the listed fixes?"):
             return 2
-        if not self.close(self.dedicated()):
-            return 3
         previous = self.instance
+        if pack_plan:
+            closed = False
+            try:
+                with pack.stage() as source:
+                    if not self.close(self.dedicated()):
+                        return 3
+                    closed = True
+                    pack.install(pack_plan, source)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.ui.record(f"s_tools: {error}")
+                self.ui.tell("Не удалось обновить s_tools. Проверьте отчёт и снова запустите Check.bat.",
+                             "Could not update s_tools. Check the report and run Check.bat again.", "error", "E06")
+                if closed:
+                    self.reopen(previous)
+                return 2
+        elif not self.close(self.dedicated()):
+            return 3
         errors = had_conflicts
         for node, path, current in nodes:
             try:
@@ -794,6 +819,8 @@ class Setup:
                 self.journal.data["installed"].append(name)
             self.journal.claim(path, "workflow", files.signature(path))
         if not self.reopen(previous):
+            return 2
+        if pack_plan and not st_s_tools.Pack(self).settle(self.schemas()):
             return 2
         environment_ok = self.environment(selected, repair=False)
         files_ok = self.verify(selected, self.schemas())
@@ -874,11 +901,21 @@ class Setup:
 
     def run(self):
         if not self.bind():
+            if self.args.command != "uninstall" and os.path.lexists(st_s_tools.pending_path(self.state)):
+                with files.locked(self.state):
+                    st_s_tools.recover_without_api(self)
             return 2
         with files.locked(self.state):
             self.journal = files.Journal(self.state / "instances", self.instance)
+            pack = st_s_tools.Pack(self)
             if self.args.command == "uninstall":
+                if os.path.lexists(pack.pending):
+                    pack.notice("Сначала завершите обновление s_tools через Check.bat.",
+                                "Finish the s_tools update with Check.bat first.")
+                    return 2
                 return self.uninstall()
+            if os.path.lexists(pack.pending) and not pack.settle(self.schemas()):
+                return 2
             if not self.verify_separate_instance():
                 return 2
             check = self.args.command == "check"
@@ -892,7 +929,8 @@ class Setup:
                     self.verify(selected, self.schemas())
                 return 2
             schemas = self.schemas()
-            if check and self.verify(selected, schemas):
+            if check and not pack.update_available(schemas) and self.verify(selected, schemas):
+                self.journal.save()
                 return 0
             return self.apply(selected, schemas, check)
 
